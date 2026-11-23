@@ -2,6 +2,20 @@ const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY),
 $=x=>document.querySelector(x),$$=x=>[...document.querySelectorAll(x)],
 esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 safeUrl=x=>{try{const u=new URL(String(x??""),location.href);return ["http:","https:"].includes(u.protocol)?u.href:""}catch{return""}};
+function richText(value){
+  const raw=String(value??""),re=/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+  let out="",last=0,m;
+  while((m=re.exec(raw))){
+    let token=m[0],url=token,suffix="";
+    const tail=token.match(/[.,!?;:，。！？；：、）)\]}】》」』]+$/u);
+    if(tail){suffix=tail[0];url=token.slice(0,-suffix.length)}
+    out+=esc(raw.slice(last,m.index)).replace(/\n/g,"<br>");
+    const href=safeUrl(/^www\./i.test(url)?`https://${url}`:url);
+    out+=href?`<a class="rich-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>${esc(suffix)}`:esc(token);
+    last=m.index+token.length;
+  }
+  return out+esc(raw.slice(last)).replace(/\n/g,"<br>");
+}
 
 const cats={
   food:["日式","韓式","義式","咖啡廳","餐酒館","其他"],
@@ -39,9 +53,20 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closePhoto()});
 
 function home(){$("#home").classList.remove("hidden");$("#list").classList.add("hidden");view="home";folderViewId=null;$("#addFolder")?.classList.add("hidden");$("#batchAdd")?.classList.add("hidden");renderScopePicker()}
 
+function lastCategoryStorageKey(area){
+  const scope=selectedScope==="group"&&selectedGroupId?`group:${selectedGroupId}`:`user:${currentUserId||""}`;
+  return `myLittleSpace:lastCategory:${scope}:${area}`;
+}
+function rememberLastCategory(area,label){
+  if(!area||area==="memo"||!label)return;
+  try{localStorage.setItem(lastCategoryStorageKey(area),label)}catch(err){console.warn("Unable to remember last category",err)}
+}
+function getLastCategory(area){
+  try{return localStorage.getItem(lastCategoryStorageKey(area))||null}catch{return null}
+}
 function openView(v){
   view=v;folderViewId=null;
-  cat=v==="todo"?"提醒事項":v==="memo"?null:cats[v][0];
+  cat=v==="memo"?null:(getLastCategory(v)|| (v==="todo"?"提醒事項":cats[v][0]));
   $("#home").classList.add("hidden");
   $("#list").classList.remove("hidden");
   $("#title").textContent=areaTitle(v);
@@ -61,7 +86,7 @@ function renderCats(){
   if(view==="memo"){ $("#cats").innerHTML=""; return; }
   const list=allCategories();
   $("#cats").innerHTML=list.map(c=>`<div class="cat-wrap"><button class="${c===cat?"active":""}" data-cat="${esc(c)}">${esc(c)}</button><button type="button" class="cat-remove" data-remove-cat="${esc(c)}" title="刪除分類" aria-label="刪除分類 ${esc(c)}">×</button></div>`).join("")+`<button type="button" class="cat-add" id="addCategory">＋ 類別</button>`;
-  $$('[data-cat]').forEach(b=>b.onclick=()=>{cat=b.dataset.cat;folderViewId=null;renderCats();load()});
+  $$('[data-cat]').forEach(b=>b.onclick=()=>{cat=b.dataset.cat;rememberLastCategory(view,cat);folderViewId=null;renderCats();load()});
   $$('[data-remove-cat]').forEach(b=>b.onclick=()=>removeCustomCategory(b.dataset.removeCat));
   $("#addCategory").onclick=addCustomCategory;
   enableCategoryDrag();
@@ -124,13 +149,13 @@ async function addCustomCategory(){
   let ownerId=u.id,groupId=null;
   if(selectedScope==="group"&&selectedGroupId){const g=groups.find(x=>x.id===selectedGroupId);if(!g){alert("找不到群組");return}groupId=selectedGroupId;ownerId=g.owner_id||u.id;}
   const r=await db.from("space_categories").insert({user_id:selectedScope==="private"?u.id:ownerId,share_group_id:groupId,area:catArea(),label:clean,sort_order:allCategories().length}).select().single();
-  if(r.error){alert(r.error.message);return} await loadCategories();cat=clean;renderCats();load();
+  if(r.error){alert(r.error.message);return} await loadCategories();cat=clean;rememberLastCategory(view,cat);renderCats();load();
 }
 async function removeCustomCategory(label){
   if(!await askConfirm(`確定要刪除「${label}」嗎？\n\n這個分類會從選單移除，已存在的資料不會被刪除。`))return;
   let q=db.from("space_categories").delete().eq("area",catArea()).eq("label",label);
   if(selectedScope==="group"&&selectedGroupId)q=q.eq("share_group_id",selectedGroupId);else{const {data:uData}=await db.auth.getUser();q=q.eq("user_id",uData.user.id).is("share_group_id",null)}
-  const r=await q;if(r.error){alert(r.error.message);return} await loadCategories();cat=allCategories()[0]||"";renderCats();load();
+  const r=await q;if(r.error){alert(r.error.message);return} await loadCategories();cat=allCategories()[0]||"";rememberLastCategory(view,cat);renderCats();load();
 }
 async function reorderCustomCategories(labels){
   const {data:uData}=await db.auth.getUser(),u=uData.user;if(!u)return;
@@ -152,7 +177,8 @@ async function load(){
   await loadCategories();
   if(requestedView!==view||requestedScope!==selectedScope||requestedGroup!==selectedGroupId)return;
   if(view==="memo")cat=null;
-  else if(!allCategories().includes(cat))cat=allCategories()[0]||"";
+  else if(!allCategories().includes(cat)){const remembered=getLastCategory(view);cat=remembered&&allCategories().includes(remembered)?remembered:(allCategories()[0]||"");}
+  if(view!=="memo")rememberLastCategory(view,cat);
   renderCats();
   let q=db.from(table).select("*");
   if(selectedScope==="group"&&selectedGroupId)q=q.eq("share_group_id",selectedGroupId);
@@ -194,7 +220,7 @@ async function loadWishlistFolders(){
   wishlistFolders=r.data||[];
 }
 function renderWishlistFolder(f){
-  return `<article class="card folder-card" draggable="true" data-folder-card="${esc(f.id)}"><button type="button" class="folder-open" data-open-folder="${esc(f.id)}"><span class="folder-icon">📁</span><span class="folder-name">${esc(f.name)}</span>${f.note?`<span class="folder-note">${esc(f.note)}</span>`:""}</button><div class="actions"><button type="button" class="folder-rename" data-rename-folder="${esc(f.id)}">✎ 編輯</button><button type="button" class="del folder-delete" data-delete-folder="${esc(f.id)}">🗑 刪除</button></div></article>`;
+  return `<article class="card folder-card" draggable="true" data-folder-card="${esc(f.id)}"><button type="button" class="folder-open" data-open-folder="${esc(f.id)}"><span class="folder-icon">📁</span><span class="folder-name">${esc(f.name)}</span>${f.note?`<span class="folder-note">${richText(f.note)}</span>`:""}</button><div class="actions"><button type="button" class="folder-rename" data-rename-folder="${esc(f.id)}">✎ 編輯</button><button type="button" class="del folder-delete" data-delete-folder="${esc(f.id)}">🗑 刪除</button></div></article>`;
 }
 async function createWishlistFolder(){
   openFolderForm();
@@ -206,7 +232,7 @@ function openFolderForm(folder=null){
   const form=$("#form");
   $("#modal").classList.remove("hidden");
   $("#mtitle").textContent=folder?"編輯資料夾":"新增資料夾";
-  form.innerHTML=`<label>資料夾名稱<input name="folder_name" maxlength="40" required placeholder="請輸入資料夾名稱" value="${esc(folder?.name||"")}"></label><label>備註／地點<textarea name="folder_note" placeholder="可填寫店家地址、地點或其他提醒">${esc(folder?.note||"")}</textarea></label><div class="actions2"><button type="button" class="cancel" id="folderCancel">取消</button><button type="submit" class="save">${folder?"儲存修改":"建立資料夾"}</button></div>`;
+  form.innerHTML=`<label>資料夾名稱<input name="folder_name" maxlength="40" required placeholder="請輸入資料夾名稱" value="${esc(folder?.name||"")}"></label><label>備註／地點<textarea name="folder_note" placeholder="可填地址、備註，也可以直接貼上 Google Maps 網址">${esc(folder?.note||"")}</textarea></label><div class="actions2"><button type="button" class="cancel" id="folderCancel">取消</button><button type="submit" class="save">${folder?"儲存修改":"建立資料夾"}</button></div>`;
   $("#fmsg").textContent="";$("#folderCancel").onclick=close;
   form.onsubmit=async e=>{e.preventDefault();if(saving)return;const saveScope=selectedScope,saveGroupId=selectedGroupId;const fd=new FormData(form),name=String(fd.get("folder_name")||"").trim().slice(0,40),note=String(fd.get("folder_note")||"").trim();if(!name){$("#fmsg").textContent="請先輸入資料夾名稱。";return}if(wishlistFolders.some(f=>f.name.toLowerCase()===name.toLowerCase()&&f.id!==folder?.id)){$("#fmsg").textContent="這個資料夾名稱已經存在。";return}saving=true;const btn=form.querySelector(".save");btn.disabled=true;btn.textContent="儲存中…";
     let result;
@@ -337,17 +363,17 @@ async function persistWishlistOrder(arr){
 
 function renderRow(r){
   const att=attachmentsHtml(r.id);
-  if(view==="food")return card(`🍽️ ${esc(r.name)}`,`${r.mrt?`🚇 ${esc(r.mrt)} `:""}${r.exit?`🚪 ${esc(r.exit)}號出口 `:""}${r.walk_minutes!=null?`🚶🏻‍♀️ ${r.walk_minutes} 分鐘`:""}`,safeUrl(r.maps_url)?`<a class="meta" href="${esc(safeUrl(r.maps_url))}" target="_blank" rel="noopener">🗺️ Google Maps</a>`:"",r,att);
-  if(view==="wishlist")return `<article class="card" data-id="${esc(r.id)}"><div class="name">🛍️ ${esc(r.name)}</div>${r.purchase_place?`<div class="meta">📍 ${esc(r.purchase_place)}</div>`:""}${r.note?`<div class="meta">${esc(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
+  if(view==="food")return card(`🍽️ ${esc(r.name)}`,`${r.mrt?`🚇 ${esc(r.mrt)} `:""}${r.exit?`🚪 ${esc(r.exit)}號出口 `:""}${r.walk_minutes!=null?`🚶🏻‍♀️ ${r.walk_minutes} 分鐘`:""}`,safeUrl(r.maps_url)?`<div class="meta">${richText(r.maps_url)}</div>`:"",r,att);
+  if(view==="wishlist")return `<article class="card" data-id="${esc(r.id)}"><div class="name">🛍️ ${esc(r.name)}</div>${r.purchase_place?`<div class="meta">📍 ${richText(r.purchase_place)}</div>`:""}${r.note?`<div class="meta">${richText(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
   if(view==="watchlist")return card(`✦ ${esc(r.name)}`,"","",r,att);
-  if(view==="memo")return `<article class="card" data-id="${esc(r.id)}"><div class="name">📝 ${esc(r.title||"未命名備忘錄")}${scopeBadge(r)}</div>${r.content?`<div class="memo-content">${esc(r.content).replace(/\n/g,"<br>")}</div>`:""}${memoUrlsHtml(r.urls)}${tableHtml(r.table_data)}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
+  if(view==="memo")return `<article class="card" data-id="${esc(r.id)}"><div class="name">📝 ${esc(r.title||"未命名備忘錄")}${scopeBadge(r)}</div>${r.content?`<div class="memo-content">${richText(r.content)}</div>`:""}${memoUrlsHtml(r.urls)}${tableHtml(r.table_data)}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
   const range=formatRange(r.start_date||r.event_date,r.end_date);
-  return `<article class="card" data-id="${esc(r.id)}"><div class="name"><input type="checkbox" data-check="${r.id}" ${r.done?"checked":""}> ${esc(r.title)}${scopeBadge(r)}</div>${range?`<div class="meta">📅 ${esc(range)}${r.event_time?` ⏰ ${esc(r.event_time)}`:""}</div>`:""}${r.location?`<div class="meta">📍 ${esc(r.location)}</div>`:""}${r.note?`<div class="meta">${esc(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
+  return `<article class="card" data-id="${esc(r.id)}"><div class="name"><input type="checkbox" data-check="${r.id}" ${r.done?"checked":""}> ${esc(r.title)}${scopeBadge(r)}</div>${range?`<div class="meta">📅 ${esc(range)}${r.event_time?` ⏰ ${esc(r.event_time)}`:""}</div>`:""}${r.location?`<div class="meta">📍 ${richText(r.location)}</div>`:""}${r.note?`<div class="meta">${richText(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
 }
 function formatDate(d){if(!d)return"";const p=String(d).split("-");return p.length===3?`${Number(p[0])}/${Number(p[1])}/${Number(p[2])}`:String(d)}
 function formatRange(start,end){if(start&&end&&start!==end)return `${formatDate(start)} ～ ${formatDate(end)}`;return formatDate(start||end)}
 function scopeBadge(r){return ""}
-function card(n,m,x,r,att=""){return `<article class="card" data-id="${esc(r.id)}"><div class="name">${n}${scopeBadge(r)}</div>${m?`<div class="meta">${m}</div>`:""}${x?`<div>${x}</div>`:""}${r.note?`<div class="meta">${esc(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`}
+function card(n,m,x,r,att=""){return `<article class="card" data-id="${esc(r.id)}"><div class="name">${n}${scopeBadge(r)}</div>${m?`<div class="meta">${m}</div>`:""}${x?`<div>${x}</div>`:""}${r.note?`<div class="meta">${richText(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`}
 function actions(id){return `<div class="actions"><button class="edit" data-id="${esc(id)}">✎ 編輯</button><button class="del" data-id="${esc(id)}">🗑 刪除</button></div>`}
 
 function attachmentsHtml(id){
@@ -376,7 +402,7 @@ function memoUrlsHtml(raw){
   if(!raw)return"";
   const urls=String(raw).split(/\n+/).map(x=>x.trim()).filter(Boolean);
   if(!urls.length)return"";
-  return `<div class="memo-urls"><div class="attachment-title">🔗 網址</div>${urls.map(u=>{const link=safeUrl(u);return link?`<a href="${esc(link)}" target="_blank" rel="noopener">${esc(u)}</a>`:`<span class="meta">${esc(u)}</span>`}).join("")}</div>`
+  return `<div class="memo-urls">${urls.map(u=>{const link=safeUrl(u);return link?`<a href="${esc(link)}" target="_blank" rel="noopener">${esc(u)}</a>`:`<span class="meta">${esc(u)}</span>`}).join("<br>")}</div>`
 }
 function tableHtml(raw){
   let data=raw;
@@ -451,7 +477,7 @@ function selectScope(value){
   else{selectedScope="group";selectedGroupId=value.slice(6);}
   renderScopePicker();
   const menu=$(".scope-menu");if(menu)menu.classList.add("hidden");
-  if(view!=="home"){$("#title").textContent=areaTitle(view);load();}
+  if(view!=="home"){$("#title").textContent=areaTitle(view);cat=view==="memo"?null:(getLastCategory(view)|| (view==="todo"?"提醒事項":(cats[view]||[])[0]));folderViewId=null;load();}
 }
 
 function attachmentField(){
@@ -460,8 +486,8 @@ function attachmentField(){
 
 function fields(t,r={}){
   const end=`<div class="actions2"><button type="button" class="cancel" id="cancel">取消</button><button class="save">儲存</button></div>`;
-  if(t==="food")return field("店家名稱",`<input name="name" required value="${esc(r.name)}">`)+field("分類",`<select name="category">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.category||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("捷運站",`<input name="mrt" value="${esc(r.mrt)}">`)+field("幾號出口",`<input name="exit" value="${esc(r.exit)}">`)+field("走幾分鐘",`<input name="walk_minutes" type="number" min="0" value="${r.walk_minutes??""}">`)+field("Google Maps",`<input name="maps_url" type="url" value="${esc(r.maps_url)}">`)+field("備註",`<textarea name="note">${esc(r.note)}</textarea>`)+attachmentField()+end;
-  if(t==="wishlist")return field("商品名稱",`<input name="name" required value="${esc(r.name)}">`)+field("地區",`<select name="country">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.country||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("購買地點",`<input name="purchase_place" value="${esc(r.purchase_place)}">`)+field("備註",`<textarea name="note">${esc(r.note)}</textarea>`)+attachmentField()+end;
+  if(t==="food")return field("店家名稱",`<input name="name" required value="${esc(r.name)}">`)+field("分類",`<select name="category">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.category||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("捷運站",`<input name="mrt" value="${esc(r.mrt)}">`)+field("幾號出口",`<input name="exit" value="${esc(r.exit)}">`)+field("走幾分鐘",`<input name="walk_minutes" type="number" min="0" value="${r.walk_minutes??""}">`)+field("Google Maps",`<input name="maps_url" type="url" value="${esc(r.maps_url)}">`)+field("備註",`<textarea name="note" placeholder="可直接貼上 Google Maps 或其他網址">${esc(r.note)}</textarea>`)+attachmentField()+end;
+  if(t==="wishlist")return field("商品名稱",`<input name="name" required value="${esc(r.name)}">`)+field("地區",`<select name="country">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.country||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("購買地點／地址",`<input name="purchase_place" placeholder="可填地址或貼上 Google Maps 網址" value="${esc(r.purchase_place)}">`)+field("備註",`<textarea name="note" placeholder="可直接貼上 Google Maps 或其他網址">${esc(r.note)}</textarea>`)+attachmentField()+end;
   if(t==="watchlist")return field("劇名／電影名",`<input name="name" required value="${esc(r.name)}">`)+field("分類",`<select name="category">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.category||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+attachmentField()+end;
   if(t==="memo"){
     return shareField(r)+field("標題",`<input name="title" value="${esc(r.title)}">`)
@@ -476,8 +502,8 @@ function fields(t,r={}){
     +field("開始日期",`<input name="start_date" type="date" value="${esc(start)}">`)
     +field("結束日期",`<input name="end_date" type="date" value="${esc(endDate)}">`)
     +field("時間",`<input name="event_time" type="time" value="${esc(r.event_time)}">`)
-    +field("地點",`<input name="location" value="${esc(r.location)}">`)
-    +field("備註",`<textarea name="note">${esc(r.note)}</textarea>`)
+    +field("地點／地址",`<input name="location" placeholder="可填地址或貼上 Google Maps 網址" value="${esc(r.location)}">`)
+    +field("備註",`<textarea name="note" placeholder="可直接貼上 Google Maps 或其他網址">${esc(r.note)}</textarea>`)
     +attachmentField()+end;
 }
 
