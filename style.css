@@ -145,14 +145,15 @@ body.photo-open{overflow:hidden}
 .trip-day-heading span{font-size:16px;color:#6f7774}
 .trip-day-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:13px}
 .trip-day-empty{padding:14px 16px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:13px}
-.trip-time-range,.trip-project-dates{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:10px;margin:8px 0 14px}
-.trip-time-range label,.trip-project-dates label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
-.trip-time-range input,.trip-project-dates input{width:100%;min-width:0}
-.trip-project-dates{grid-template-columns:1fr 1fr}
-@media(max-width:560px){.trip-project-dates{grid-template-columns:1fr}.trip-time-range{gap:6px}}
+.trip-time-field{margin:6px 0 14px}.trip-time-label{display:block;margin-bottom:6px;font-size:13px;color:var(--ink)}
+.trip-time-range{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;margin:0;min-width:0}
+.trip-time-range input{display:block;width:100%;min-width:0;max-width:100%;margin:0;padding:10px 8px;border:1px solid var(--line);border-radius:13px;background:#fffefc;font:inherit;font-variant-numeric:tabular-nums}
+.trip-time-range span{color:var(--muted);white-space:nowrap}
+.trip-project-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){.trip-project-dates{grid-template-columns:1fr}.trip-time-range{gap:5px}.trip-time-range input{padding:9px 5px;font-size:14px}}
 
-/* v48: itinerary uses the same neutral tile, text and card styling as shared UI. */
-.tile.trip-tile{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;color:var(--ink)!important;border:1px solid var(--line)!important}
+/* v49: itinerary tile keeps the shared tile layout and typography, with a soft orange background. */
+.tile.trip-tile{background:linear-gradient(135deg,#fff4e8,#f8dfc9)!important;color:var(--ink)!important;border:0!important}
 .tile.trip-tile strong,.tile.trip-tile small{color:inherit!important}
 .trip-project-card{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;border-color:var(--line)!important;color:var(--ink)!important}
 .trip-project-card .folder-name,.trip-project-card .folder-icon{color:var(--ink)!important}
