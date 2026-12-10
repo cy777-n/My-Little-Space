@@ -24,9 +24,11 @@ const cats={
 };
 const ATTACH_BUCKET="attachments";
 let view="home",cat=null,editing=null,rows=[],register=false,attachmentsByItem={},groups=[],selectedScope="private",selectedGroupId=null,starredGroups=[],customCats={},groupOrder=[],currentUserId=null,folderViewId=null,wishlistFolders=[],saving=false,batchObjectUrls=[],batchEntries=[],pendingSave=null;
+let expandedTrips=new Set(),tripLayout="vertical",areaOrder=[];
 
 $("#switch").onclick=()=>{
   register=!register;
+  $("#resendVerification").classList.add("hidden");
   $("#login button").textContent=register?"註冊":"登入";
   $("#switch").textContent=register?"已經有帳號？登入":"還沒有帳號？註冊";
   $("#hint").textContent=register?"建立帳號後就可以保存你的資料。":"登入後就可以保存你的資料。"
@@ -35,7 +37,23 @@ $("#login").onsubmit=async e=>{
   e.preventDefault();
   const email=$("#email").value.trim(),password=$("#pw").value;
   const r=register?await db.auth.signUp({email,password}):await db.auth.signInWithPassword({email,password});
-  $("#msg").textContent=r.error?r.error.message:(register&&!r.data.session?"註冊成功，請驗證 Email 後登入。":"")
+  if(r.error){
+    const msg=r.error.message||"操作失敗，請稍後再試。";
+    $("#msg").textContent=msg.includes("Invalid login credentials")?"信箱或密碼不正確，請確認後再試。":msg.includes("Email not confirmed")?"這個信箱尚未完成驗證，請先收取驗證信，或使用下方按鈕重新寄送。":msg;
+    $("#resendVerification").classList.toggle("hidden",!msg.includes("Email not confirmed"));
+  }else{
+    const pending=register&&!r.data.session;
+    $("#msg").textContent=pending?"註冊成功！請到信箱收取驗證信，完成驗證後再登入。":"";
+    $("#resendVerification").classList.toggle("hidden",!pending);
+  }
+};
+$("#resendVerification").onclick=async()=>{
+  const email=$("#email").value.trim();
+  if(!email){$("#msg").textContent="請先輸入註冊時使用的 Email。";return}
+  const b=$("#resendVerification");b.disabled=true;b.textContent="寄送中…";
+  const {error}=await db.auth.resend({type:"signup",email});
+  $("#msg").textContent=error?`重新寄送失敗：${error.message}`:"已提出重新寄送要求。請檢查收件匣、垃圾郵件及促銷郵件匣。";
+  b.disabled=false;b.textContent="重新寄送驗證信";
 };
 $("#logout").onclick=()=>db.auth.signOut();
 $$('[data-view]').forEach(b=>b.onclick=()=>openView(b.dataset.view));
@@ -51,7 +69,11 @@ $("#closePhoto").onclick=closePhoto;
 $("#photoViewer").querySelector(".photo-shade").onclick=closePhoto;
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closePhoto()});
 
-function home(){$("#home").classList.remove("hidden");$("#list").classList.add("hidden");view="home";folderViewId=null;$("#addFolder")?.classList.add("hidden");$("#batchAdd")?.classList.add("hidden");renderScopePicker()}
+function home(){$("#home").classList.remove("hidden");$("#list").classList.add("hidden");view="home";folderViewId=null;$("#addFolder")?.classList.add("hidden");$("#batchAdd")?.classList.add("hidden");renderScopePicker();wireAreaOrder()}
+const areaDefs=[{id:"food",label:"🍽️ 食物"},{id:"wishlist",label:"🛍️ 購物"},{id:"watchlist",label:"🎬 影劇"},{id:"todo",label:"🧩 生活管理"},{id:"memo",label:"📝 備忘錄"},{id:"trip",label:"🧳 行程"}];
+function areaOrderKey(){return `myLittleSpace:areaOrder:${currentUserId||"guest"}`}
+function orderedAreas(){try{areaOrder=JSON.parse(localStorage.getItem(areaOrderKey())||"[]")}catch{areaOrder=[]}return [...areaDefs].sort((a,b)=>{const x=areaOrder.indexOf(a.id),y=areaOrder.indexOf(b.id);return (x<0?999:x)-(y<0?999:y)})}
+function wireAreaOrder(){const tiles=$("#home .tiles");if(!tiles)return;const map=new Map([...tiles.querySelectorAll("[data-view]")].map(x=>[x.dataset.view,x]));const ordered=orderedAreas();tiles.innerHTML=ordered.map(x=>map.get(x.id)?.outerHTML||"").join("");let dragged=null;tiles.querySelectorAll("[data-view]").forEach(el=>{el.onclick=()=>openView(el.dataset.view);el.draggable=true;el.classList.add("area-sortable");el.ondragstart=e=>{dragged=el.dataset.view;e.dataTransfer.setData("text/plain",dragged);el.classList.add("dragging")};el.ondragend=()=>el.classList.remove("dragging");el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData("text/plain"),to=el.dataset.view;if(!from||from===to)return;const ids=[...tiles.querySelectorAll("[data-view]")].map(x=>x.dataset.view),a=ids.indexOf(from),b=ids.indexOf(to);ids.splice(a,1);ids.splice(b,0,from);localStorage.setItem(areaOrderKey(),JSON.stringify(ids));db.auth.updateUser({data:{area_order:ids}}).then(r=>{if(r.error)console.warn("Unable to sync area order",r.error)});wireAreaOrder()}})}
 
 function lastCategoryStorageKey(area){
   const scope=selectedScope==="group"&&selectedGroupId?`group:${selectedGroupId}`:`user:${currentUserId||""}`;
@@ -66,12 +88,14 @@ function getLastCategory(area){
 }
 function openView(v){
   view=v;folderViewId=null;
-  cat=v==="memo"?null:(getLastCategory(v)|| (v==="todo"?"提醒事項":cats[v][0]));
+  if(v==="trip"){try{tripLayout=localStorage.getItem(`myLittleSpace:tripLayout:${currentUserId}`)||"vertical"}catch{tripLayout="vertical"}}
+  cat=(v==="memo"||v==="trip")?null:(getLastCategory(v)|| (v==="todo"?"提醒事項":cats[v][0]));
   $("#home").classList.add("hidden");
   $("#list").classList.remove("hidden");
   $("#title").textContent=areaTitle(v);
   $("#share").classList.add("hidden");
   $("#addFolder")?.classList.remove("hidden");
+  if($("#addFolder"))$("#addFolder").textContent="＋ 資料夾";
   $("#batchAdd")?.classList.remove("hidden");
   renderCats();
   load()
@@ -83,7 +107,7 @@ function customCategoryList(){return customCats[categoryScopeKey()]?.[catArea()]
 function allCategories(){return view==="memo"?[]:customCategoryList()}
 function defaultCategoriesForArea(area){return area==="todo"?["提醒事項","行程"]:area==="memo"?[]:(cats[area]||[])}
 function renderCats(){
-  if(view==="memo"){ $("#cats").innerHTML=""; return; }
+  if(view==="memo"||view==="trip"){ $("#cats").innerHTML=""; return; }
   const list=allCategories();
   $("#cats").innerHTML=list.map(c=>`<div class="cat-wrap"><button class="${c===cat?"active":""}" data-cat="${esc(c)}">${esc(c)}</button><button type="button" class="cat-remove" data-remove-cat="${esc(c)}" title="刪除分類" aria-label="刪除分類 ${esc(c)}">×</button></div>`).join("")+`<button type="button" class="cat-add" id="addCategory">＋ 類別</button>`;
   $$('[data-cat]').forEach(b=>b.onclick=()=>{cat=b.dataset.cat;rememberLastCategory(view,cat);folderViewId=null;renderCats();load()});
@@ -152,7 +176,7 @@ async function addCustomCategory(){
   if(r.error){alert(r.error.message);return} await loadCategories();cat=clean;rememberLastCategory(view,cat);renderCats();load();
 }
 async function removeCustomCategory(label){
-  if(!await askConfirm(`確定要刪除「${label}」嗎？\n\n這個分類會從選單移除，已存在的資料不會被刪除。`))return;
+  if(!await askDeleteConfirm(`確定要刪除「${label}」嗎？\n\n這個分類會從選單移除，已存在的資料不會被刪除。`))return;
   let q=db.from("space_categories").delete().eq("area",catArea()).eq("label",label);
   if(selectedScope==="group"&&selectedGroupId)q=q.eq("share_group_id",selectedGroupId);else{const {data:uData}=await db.auth.getUser();q=q.eq("user_id",uData.user.id).is("share_group_id",null)}
   const r=await q;if(r.error){alert(r.error.message);return} await loadCategories();cat=allCategories()[0]||"";rememberLastCategory(view,cat);renderCats();load();
@@ -168,7 +192,7 @@ function enableCategoryDrag(){
 }
 async function load(){
   const requestedView=view, requestedScope=selectedScope, requestedGroup=selectedGroupId, requestedCat=cat;
-  const table=view==="todo"?"todos":view==="memo"?"memos":view;
+  const table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view;
   const {data:uData}=await db.auth.getUser(),u=uData.user;
   if(!u)return;
   await loadGroups();
@@ -183,7 +207,7 @@ async function load(){
   let q=db.from(table).select("*");
   if(selectedScope==="group"&&selectedGroupId)q=q.eq("share_group_id",selectedGroupId);
   else q=q.eq("user_id",u.id).is("share_group_id",null);
-  if(view!=="memo"&&cat)q=q.eq(filterColumn(),cat);
+  if(view!=="memo"&&view!=="trip"&&cat)q=q.eq(filterColumn(),cat);
   if(folderViewId)q=q.eq("folder_id",folderViewId);else q=q.is("folder_id",null);
   const r=await q.order("sort_order",{ascending:true}).order("created_at",{ascending:false});
   if(r.error){console.error(r.error);$("#cards").innerHTML=`<p class="meta">${esc(r.error.message)}<br>如果是購物資料夾功能第一次使用，請先執行 v31 的 Supabase SQL。</p>`;return}
@@ -198,20 +222,27 @@ async function load(){
     if(!ar.error)(ar.data||[]).forEach(a=>(attachmentsByItem[String(a.item_id)]??=[]).push(a));
   }
   await loadWishlistFolders();
-  const folderMarkup=!folderViewId?wishlistFolders.map(renderWishlistFolder).join(""):"";
-  const backMarkup=folderViewId?`<div class="folder-backbar"><button type="button" id="folderBack" class="gray">← 所有項目</button><span>📁 ${esc(wishlistFolders.find(f=>f.id===folderViewId)?.name||"資料夾")}</span></div>`:"";
-  $("#folderToolbar").innerHTML=backMarkup;
-  $("#cards").innerHTML=folderMarkup+rows.map(renderRow).join("");
-  $("#folderBack")?.addEventListener("click",()=>{folderViewId=null;load()});
+  const currentFolder=folderViewId?wishlistFolders.find(f=>String(f.id)===String(folderViewId)):null;
+  if($("#addFolder"))$("#addFolder").textContent=folderViewId?"＋ 子資料夾":"＋ 資料夾";
+  const visibleFolders=wishlistFolders.filter(f=>(f.parent_folder_id||null)===(folderViewId||null));
+  const folderMarkup=visibleFolders.map(renderWishlistFolder).join("");
+  const backMarkup=folderViewId?`<div class="folder-backbar"><button type="button" id="folderBack" class="gray">← 返回上一層</button><span>📁 ${esc(currentFolder?.name||"資料夾")}</span></div>`:"";
+  const tripControls=view==="trip"?`<div class="trip-layout-toggle"><button type="button" data-trip-layout="vertical" class="${tripLayout==="vertical"?"active":""}">上下瀏覽</button><button type="button" data-trip-layout="horizontal" class="${tripLayout==="horizontal"?"active":""}">左右瀏覽</button></div>`:"";
+  $("#folderToolbar").innerHTML=backMarkup+tripControls;
+  let rowMarkup=rows.map(renderRow).join("");
+  if(view==="trip")rowMarkup=renderTripDays(rows);
+  $("#cards").innerHTML=folderMarkup+rowMarkup;$("#cards").classList.toggle("trip-horizontal",view==="trip"&&tripLayout==="horizontal");
+  $("#folderBack")?.addEventListener("click",()=>{folderViewId=currentFolder?.parent_folder_id||null;load()});
+  $$('[data-trip-layout]').forEach(b=>b.onclick=()=>{tripLayout=b.dataset.tripLayout;try{localStorage.setItem(`myLittleSpace:tripLayout:${currentUserId}`,tripLayout)}catch{};load()});
   $$(".edit").forEach(b=>b.onclick=()=>openForm(view,rows.find(x=>String(x.id)===String(b.dataset.id))));
   $$(".del").forEach(b=>b.onclick=()=>remove(b.dataset.id));
   $$('[data-check]').forEach(b=>b.onchange=async()=>{const rr=await db.from("todos").update({done:b.checked}).eq("id",b.dataset.check);if(rr.error)alert(rr.error.message);await load()});
   $$('[data-attachment-delete]').forEach(b=>b.onclick=()=>removeAttachment(b.dataset.attachmentDelete,b.dataset.path));
   $$('[data-photo-url]').forEach(b=>b.onclick=()=>openPhoto(b.dataset.photoUrl,b.dataset.photoName));
-  wireWishlistDnD();$$("[data-move-root]").forEach(b=>b.onclick=()=>moveWishlistItem(b.dataset.moveRoot,null));
+  wireWishlistDnD();$$("[data-move-root]").forEach(b=>b.onclick=()=>moveWishlistItem(b.dataset.moveRoot,null));$$("[data-trip-expand]").forEach(b=>b.onclick=()=>{const id=String(b.dataset.tripExpand);expandedTrips.has(id)?expandedTrips.delete(id):expandedTrips.add(id);load()});$$("[data-trip-expand]").forEach(b=>b.onclick=()=>{const id=String(b.dataset.tripExpand);expandedTrips.has(id)?expandedTrips.delete(id):expandedTrips.add(id);load()});
 }
 async function loadWishlistFolders(){
-  let q=db.from("wishlist_folders").select("id,name,note,sort_order,user_id,share_group_id,area").eq("area",view);
+  let q=db.from("wishlist_folders").select("id,name,note,color,parent_folder_id,sort_order,user_id,share_group_id,area").eq("area",view);
   if(selectedScope==="group"&&selectedGroupId)q=q.eq("share_group_id",selectedGroupId);
   else q=q.eq("user_id",currentUserId).is("share_group_id",null);
   if(cat)q=q.eq("category",cat);
@@ -220,7 +251,7 @@ async function loadWishlistFolders(){
   wishlistFolders=r.data||[];
 }
 function renderWishlistFolder(f){
-  return `<article class="card folder-card" draggable="true" data-folder-card="${esc(f.id)}"><button type="button" class="folder-open" data-open-folder="${esc(f.id)}"><span class="folder-icon">📁</span><span class="folder-name">${esc(f.name)}</span>${f.note?`<span class="folder-note">${richText(f.note)}</span>`:""}</button><div class="actions"><button type="button" class="folder-rename" data-rename-folder="${esc(f.id)}">✎ 編輯</button><button type="button" class="del folder-delete" data-delete-folder="${esc(f.id)}">🗑 刪除</button></div></article>`;
+  return `<article class="card folder-card folder-tone-${esc(f.color||"lilac")}" draggable="true" data-folder-card="${esc(f.id)}"><button type="button" class="folder-open" data-open-folder="${esc(f.id)}"><span class="folder-icon">📁</span><span class="folder-name">${esc(f.name)}</span>${f.note?`<span class="folder-note">${richText(f.note)}</span>`:""}<span class="folder-subhint">開啟資料夾 ›</span></button><div class="actions"><button type="button" class="folder-rename" data-rename-folder="${esc(f.id)}">✎ 編輯</button><button type="button" class="del folder-delete" data-delete-folder="${esc(f.id)}">🗑 刪除</button></div></article>`;
 }
 async function createWishlistFolder(){
   openFolderForm();
@@ -232,26 +263,29 @@ function openFolderForm(folder=null){
   const form=$("#form");
   $("#modal").classList.remove("hidden");
   $("#mtitle").textContent=folder?"編輯資料夾":"新增資料夾";
-  form.innerHTML=`<label>資料夾名稱<input name="folder_name" maxlength="40" required placeholder="請輸入資料夾名稱" value="${esc(folder?.name||"")}"></label><label>備註／地點<textarea name="folder_note" placeholder="可填地址、備註，也可以直接貼上 Google Maps 網址">${esc(folder?.note||"")}</textarea></label><div class="actions2"><button type="button" class="cancel" id="folderCancel">取消</button><button type="submit" class="save">${folder?"儲存修改":"建立資料夾"}</button></div>`;
+  form.innerHTML=`<label>資料夾名稱<input name="folder_name" maxlength="40" required placeholder="請輸入資料夾名稱" value="${esc(folder?.name||"")}"></label><label>資料夾顏色<select name="folder_color">${[["lilac","薰衣草紫"],["pink","柔霧粉"],["blue","天空藍"],["green","薄荷綠"],["peach","奶油橘"],["gray","霧灰"]].map(([v,l])=>`<option value="${v}" ${(folder?.color||"lilac")===v?"selected":""}>${l}</option>`).join("")}</select></label><label>備註／地點<textarea name="folder_note" placeholder="可填寫備註或任意網址">${esc(folder?.note||"")}</textarea></label><div class="actions2"><button type="button" class="cancel" id="folderCancel">取消</button><button type="submit" class="save">${folder?"儲存修改":"建立資料夾"}</button></div>`;
   $("#fmsg").textContent="";$("#folderCancel").onclick=close;
-  form.onsubmit=async e=>{e.preventDefault();if(saving)return;const saveScope=selectedScope,saveGroupId=selectedGroupId;const fd=new FormData(form),name=String(fd.get("folder_name")||"").trim().slice(0,40),note=String(fd.get("folder_note")||"").trim();if(!name){$("#fmsg").textContent="請先輸入資料夾名稱。";return}if(wishlistFolders.some(f=>f.name.toLowerCase()===name.toLowerCase()&&f.id!==folder?.id)){$("#fmsg").textContent="這個資料夾名稱已經存在。";return}saving=true;const btn=form.querySelector(".save");btn.disabled=true;btn.textContent="儲存中…";
+  form.onsubmit=async e=>{e.preventDefault();if(saving)return;const saveScope=selectedScope,saveGroupId=selectedGroupId;const fd=new FormData(form),name=String(fd.get("folder_name")||"").trim().slice(0,40),note=String(fd.get("folder_note")||"").trim(),color=String(fd.get("folder_color")||"lilac");if(!name){$("#fmsg").textContent="請先輸入資料夾名稱。";return}if(wishlistFolders.some(f=>f.name.toLowerCase()===name.toLowerCase()&&f.id!==folder?.id)){$("#fmsg").textContent="這個資料夾名稱已經存在。";return}saving=true;const btn=form.querySelector(".save");btn.disabled=true;btn.textContent="儲存中…";
     let result;
-    if(folder){let q=db.from("wishlist_folders").update({name,note}).eq("id",folder.id);if(saveScope==="private")q=q.is("share_group_id",null);else q=q.eq("share_group_id",saveGroupId);result=await q}
-    else{const {data}=await db.auth.getUser(),u=data.user;if(!u){saving=false;btn.disabled=false;$("#fmsg").textContent="登入狀態已失效，請重新登入。";return}result=await db.from("wishlist_folders").insert({user_id:u.id,share_group_id:saveScope==="group"?saveGroupId:null,name,note,category:cat||"全部",area:view,sort_order:wishlistFolders.length})}
+    if(folder){let q=db.from("wishlist_folders").update({name,note,color}).eq("id",folder.id);if(saveScope==="private")q=q.is("share_group_id",null);else q=q.eq("share_group_id",saveGroupId);result=await q}
+    else{const {data}=await db.auth.getUser(),u=data.user;if(!u){saving=false;btn.disabled=false;$("#fmsg").textContent="登入狀態已失效，請重新登入。";return}result=await db.from("wishlist_folders").insert({user_id:u.id,share_group_id:saveScope==="group"?saveGroupId:null,name,note,color,category:cat||"全部",area:view,parent_folder_id:folderViewId||null,sort_order:wishlistFolders.length})}
     saving=false;if(result.error){btn.disabled=false;btn.textContent=folder?"儲存修改":"建立資料夾";$("#fmsg").textContent=`儲存失敗：${result.error.message}`;return}close();await load();
   };
 }
 async function deleteWishlistFolder(id){
-  const f=wishlistFolders.find(x=>x.id===id);if(!f)return;
-  if(!await askConfirm(`確定刪除「${f.name}」資料夾嗎？裡面的項目會移回原本分類，不會被刪除。`))return;
-  const table=view==="todo"?"todos":view==="memo"?"memos":view;
-  let move=db.from(table).update({folder_id:null}).eq("folder_id",id);
-  if(selectedScope==="private")move=move.is("share_group_id",null);else move=move.eq("share_group_id",selectedGroupId);
-  const mr=await move;if(mr.error){alert(mr.error.message);return}
-  const r=await db.from("wishlist_folders").delete().eq("id",id);if(r.error){alert(r.error.message);return}await load();
+  const f=wishlistFolders.find(x=>String(x.id)===String(id));if(!f)return;
+  const descendants=[id];for(let i=0;i<descendants.length;i++){wishlistFolders.filter(x=>String(x.parent_folder_id)===String(descendants[i])).forEach(x=>{if(!descendants.includes(x.id))descendants.push(x.id)})}
+  if(!await askDeleteConfirm(`確定刪除「${f.name}」資料夾嗎？
+
+裡面的子資料夾與項目不會被刪除，內容會移到上一層資料夾。`))return;
+  const table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view;
+  for(const folderId of descendants){let move=db.from(table).update({folder_id:f.parent_folder_id||null}).eq("folder_id",folderId);if(selectedScope==="private")move=move.is("share_group_id",null);else move=move.eq("share_group_id",selectedGroupId);const mr=await move;if(mr.error){alert(mr.error.message);return}}
+  for(const folderId of [...descendants].reverse()){const r=await db.from("wishlist_folders").delete().eq("id",folderId);if(r.error){alert(r.error.message);return}}
+  if(String(folderViewId)===String(id)||descendants.some(x=>String(x)===String(folderViewId)))folderViewId=f.parent_folder_id||null;
+  await load();
 }
 async function moveWishlistItem(id,folderId){
-  const table=view==="todo"?"todos":view==="memo"?"memos":view;
+  const table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view;
   let q=db.from(table).update({folder_id:folderId,sort_order:Date.now()}).eq("id",id);
   if(selectedScope==="private")q=q.is("share_group_id",null);else q=q.eq("share_group_id",selectedGroupId);
   const r=await q;if(r.error){alert(r.error.message);return}await load();
@@ -327,20 +361,15 @@ function wireWishlistDnD(){
         return;
       }
       if(draggedFolder&&draggedFolder!==el.dataset.folderCard){
-        const arr=[...wishlistFolders];
-        const a=arr.findIndex(x=>String(x.id)===String(draggedFolder));
-        const b=arr.findIndex(x=>String(x.id)===String(el.dataset.folderCard));
-        if(a<0||b<0)return;
-        const [folder]=arr.splice(a,1);
-        arr.splice(b,0,folder);
-        for(let i=0;i<arr.length;i++){
-          let q=db.from('wishlist_folders').update({sort_order:i}).eq('id',arr[i].id);
-          if(selectedScope==='private')q=q.is('share_group_id',null);else q=q.eq('share_group_id',selectedGroupId);
-          const result=await q;
-          if(result.error){alert(result.error.message);return;}
-        }
-        clearDragState();
-        await load();
+        const source=wishlistFolders.find(x=>String(x.id)===String(draggedFolder));
+        const target=wishlistFolders.find(x=>String(x.id)===String(el.dataset.folderCard));
+        if(!source||!target)return;
+        const parent=source.parent_folder_id||null;
+        const arr=wishlistFolders.filter(x=>(x.parent_folder_id||null)===parent);
+        const a=arr.findIndex(x=>String(x.id)===String(source.id)),b=arr.findIndex(x=>String(x.id)===String(target.id));if(a<0||b<0)return;
+        const [folder]=arr.splice(a,1);arr.splice(b,0,folder);
+        for(let i=0;i<arr.length;i++){let q=db.from('wishlist_folders').update({sort_order:i}).eq('id',arr[i].id);if(selectedScope==='private')q=q.is('share_group_id',null);else q=q.eq('share_group_id',selectedGroupId);const result=await q;if(result.error){alert(result.error.message);return}}
+        clearDragState();await load();
       }
     };
     el.draggable=true;
@@ -356,7 +385,7 @@ function wireWishlistDnD(){
   });
 }
 async function persistWishlistOrder(arr){
-  const table=view==="todo"?"todos":view==="memo"?"memos":view;
+  const table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view;
   for(let i=0;i<arr.length;i++){let q=db.from(table).update({sort_order:i}).eq("id",arr[i].id);if(selectedScope==="private")q=q.is("share_group_id",null);else q=q.eq("share_group_id",selectedGroupId);const r=await q;if(r.error){alert(r.error.message);return}}
   await load();
 }
@@ -367,9 +396,17 @@ function renderRow(r){
   if(view==="wishlist")return `<article class="card" data-id="${esc(r.id)}"><div class="name">🛍️ ${esc(r.name)}</div>${r.purchase_place?`<div class="meta">📍 ${richText(r.purchase_place)}</div>`:""}${r.note?`<div class="meta">${richText(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
   if(view==="watchlist")return card(`✦ ${esc(r.name)}`,"","",r,att);
   if(view==="memo")return `<article class="card" data-id="${esc(r.id)}"><div class="name">📝 ${esc(r.title||"未命名備忘錄")}${scopeBadge(r)}</div>${r.content?`<div class="memo-content">${richText(r.content)}</div>`:""}${memoUrlsHtml(r.urls)}${tableHtml(r.table_data)}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
+  if(view==="trip")return renderTripCard(r,att);
+  if(view==="trip")return renderTripCard(r,att);
   const range=formatRange(r.start_date||r.event_date,r.end_date);
   return `<article class="card" data-id="${esc(r.id)}"><div class="name"><input type="checkbox" data-check="${r.id}" ${r.done?"checked":""}> ${esc(r.title)}${scopeBadge(r)}</div>${range?`<div class="meta">📅 ${esc(range)}${r.event_time?` ⏰ ${esc(r.event_time)}`:""}</div>`:""}${r.location?`<div class="meta">📍 ${richText(r.location)}</div>`:""}${r.note?`<div class="meta">${richText(r.note)}</div>`:""}${att}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`;
 }
+function renderTripDays(list){const byDay=new Map();list.forEach(x=>{const d=x.day_number?Number(x.day_number):"未指定天數";(byDay.get(d)||byDay.set(d,[]).get(d)).push(x)});return [...byDay.entries()].sort((a,b)=>a[0]==="未指定天數"?1:b[0]==="未指定天數"?-1:a[0]-b[0]).map(([day,items])=>`<section class="trip-day-group"><div class="trip-day-heading"><span>${day==="未指定天數"?day:`DAY ${day}`}</span><small>${items.length} 個行程</small></div><div class="trip-day-items">${items.map(renderRow).join("")}</div></section>`).join("")}
+function renderTripCard(r,att){const open=expandedTrips.has(String(r.id)),style=`color:${safeColor(r.text_color)};font-size:${Math.min(22,Math.max(12,Number(r.font_size)||14))}px;font-weight:${r.is_bold?700:400};font-style:${r.is_italic?"italic":"normal"}`;return `<article class="card trip-card" data-id="${esc(r.id)}"><div class="trip-card-top"><div><div class="trip-time">${esc(r.event_time||"時間未定")}${r.trip_date?` · ${esc(formatDate(r.trip_date))}`:""}</div><div class="name">${esc(r.title||"未命名行程")}</div></div><button type="button" class="trip-expand" data-trip-expand="${esc(r.id)}">${open?"收合詳細":"展開詳細"}</button></div><div class="trip-summary">${r.location?`<span>📍 ${esc(r.location)}</span>`:""}${r.duration?`<span>◷ ${esc(r.duration)}</span>`:""}</div>${open?`<div class="trip-detail" style="${style}">${r.note?`<p>${richText(r.note)}</p>`:""}${r.details?`<p>${richText(r.details)}</p>`:""}${safeUrl(r.url)?`<p>↗ <a class="rich-link" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.url)}</a></p>`:""}</div>${att}`:""}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`}
+function safeColor(c){return /^#[0-9a-f]{6}$/i.test(String(c||""))?c:"#6d6574"}
+function renderTripDays(list){const byDay=new Map();list.forEach(x=>{const d=x.day_number?Number(x.day_number):"未指定天數";(byDay.get(d)||byDay.set(d,[]).get(d)).push(x)});return [...byDay.entries()].sort((a,b)=>a[0]==="未指定天數"?1:b[0]==="未指定天數"?-1:a[0]-b[0]).map(([day,items])=>`<section class="trip-day-group"><div class="trip-day-heading"><span>${day==="未指定天數"?day:`DAY ${day}`}</span><small>${items.length} 個行程</small></div><div class="trip-day-items">${items.map(renderRow).join("")}</div></section>`).join("")}
+function renderTripCard(r,att){const open=expandedTrips.has(String(r.id)),style=`color:${safeColor(r.text_color)};font-size:${Math.min(22,Math.max(12,Number(r.font_size)||14))}px;font-weight:${r.is_bold?700:400};font-style:${r.is_italic?"italic":"normal"}`;return `<article class="card trip-card" data-id="${esc(r.id)}"><div class="trip-card-top"><div><div class="trip-time">${esc(r.event_time||"時間未定")}${r.trip_date?` · ${esc(formatDate(r.trip_date))}`:""}</div><div class="name">${esc(r.title||"未命名行程")}</div></div><button type="button" class="trip-expand" data-trip-expand="${esc(r.id)}">${open?"收合詳細":"展開詳細"}</button></div><div class="trip-summary">${r.location?`<span>📍 ${esc(r.location)}</span>`:""}${r.duration?`<span>◷ ${esc(r.duration)}</span>`:""}</div>${open?`<div class="trip-detail" style="${style}">${r.note?`<p>${richText(r.note)}</p>`:""}${r.details?`<p>${richText(r.details)}</p>`:""}${safeUrl(r.url)?`<p>↗ <a class="rich-link" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.url)}</a></p>`:""}</div>${att}`:""}${folderViewId?`<div class="actions"><button type="button" class="move-root" data-move-root="${esc(r.id)}">↩ 移出資料夾</button>${actions(r.id)}</div>`:actions(r.id)}</article>`}
+function safeColor(c){return /^#[0-9a-f]{6}$/i.test(String(c||""))?c:"#6d6574"}
 function formatDate(d){if(!d)return"";const p=String(d).split("-");return p.length===3?`${Number(p[0])}/${Number(p[1])}/${Number(p[2])}`:String(d)}
 function formatRange(start,end){if(start&&end&&start!==end)return `${formatDate(start)} ～ ${formatDate(end)}`;return formatDate(start||end)}
 function scopeBadge(r){return ""}
@@ -412,9 +449,9 @@ function tableHtml(raw){
 }
 
 async function remove(id){
-  if(!await askConfirm("確定要刪除這筆內容嗎？"))return;
+  if(!await askDeleteConfirm("確定要刪除這筆內容嗎？刪除後無法復原。"))return;
   const {data:uData}=await db.auth.getUser(),u=uData.user;if(!u){alert("請先登入");return}
-  const table=view==="todo"?"todos":view==="memo"?"memos":view;
+  const table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view;
   let r=db.from(table).delete().eq("id",id);
   if(selectedScope==="private")r=r.eq("user_id",u.id).is("share_group_id",null);
   else r=r.eq("share_group_id",selectedGroupId);
@@ -427,7 +464,7 @@ async function remove(id){
 }
 
 async function removeAttachment(id,path){
-  if(!await askConfirm("確定要刪除這張照片嗎？"))return;
+  if(!await askDeleteConfirm("確定要刪除這張照片嗎？刪除後無法復原。"))return;
   const {data:uData}=await db.auth.getUser(),u=uData.user;if(!u)return;
   const a=await db.storage.from(ATTACH_BUCKET).remove([path]);
   if(a.error){alert(a.error.message);return}
@@ -441,7 +478,7 @@ const field=(l,x)=>`<label>${l}${x}</label>`;
 function shareField(r={}){return ""}
 
 function areaTitle(v){
-  const base=v==="todo"?"生活管理":v==="food"?"食物":v==="wishlist"?"購物":v==="watchlist"?"影劇":"備忘錄";
+  const base=v==="todo"?"生活管理":v==="food"?"食物":v==="wishlist"?"購物":v==="watchlist"?"影劇":v==="trip"?"行程":"備忘錄";
   if(selectedScope==="group"&&selectedGroupId){return `${base} · ${groups.find(g=>g.id===selectedGroupId)?.name||"群組"}`}
   return `${base} · 個人`;
 }
@@ -477,7 +514,7 @@ function selectScope(value){
   else{selectedScope="group";selectedGroupId=value.slice(6);}
   renderScopePicker();
   const menu=$(".scope-menu");if(menu)menu.classList.add("hidden");
-  if(view!=="home"){$("#title").textContent=areaTitle(view);cat=view==="memo"?null:(getLastCategory(view)|| (view==="todo"?"提醒事項":(cats[view]||[])[0]));folderViewId=null;load();}
+  if(view!=="home"){$("#title").textContent=areaTitle(view);cat=(view==="memo"||view==="trip")?null:(getLastCategory(view)|| (view==="todo"?"提醒事項":(cats[view]||[])[0]));folderViewId=null;load();}
 }
 
 function attachmentField(){
@@ -487,8 +524,10 @@ function attachmentField(){
 function fields(t,r={}){
   const end=`<div class="actions2"><button type="button" class="cancel" id="cancel">取消</button><button class="save">儲存</button></div>`;
   if(t==="food")return field("店家名稱",`<input name="name" required value="${esc(r.name)}">`)+field("分類",`<select name="category">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.category||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("捷運站",`<input name="mrt" value="${esc(r.mrt)}">`)+field("幾號出口",`<input name="exit" value="${esc(r.exit)}">`)+field("走幾分鐘",`<input name="walk_minutes" type="number" min="0" value="${r.walk_minutes??""}">`)+field("Google Maps",`<input name="maps_url" type="url" value="${esc(r.maps_url)}">`)+field("備註",`<textarea name="note" placeholder="可直接貼上 Google Maps 或其他網址">${esc(r.note)}</textarea>`)+attachmentField()+end;
-  if(t==="wishlist")return field("商品名稱",`<input name="name" required value="${esc(r.name)}">`)+field("地區",`<select name="country">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.country||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("購買地點／地址",`<input name="purchase_place" placeholder="可填地址或貼上 Google Maps 網址" value="${esc(r.purchase_place)}">`)+field("備註",`<textarea name="note" placeholder="可直接貼上 Google Maps 或其他網址">${esc(r.note)}</textarea>`)+attachmentField()+end;
+  if(t==="wishlist")return field("商品名稱",`<input name="name" required value="${esc(r.name)}">`)+field("地區",`<select name="country">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.country||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+field("購買地點／地址",`<input name="purchase_place" placeholder="可填地址或貼上 Google Maps 網址" value="${esc(r.purchase_place)}">`)+field("備註",`<textarea name="note" placeholder="可附上任意網址以及備註文字">${esc(r.note)}</textarea>`)+attachmentField()+end;
   if(t==="watchlist")return field("劇名／電影名",`<input name="name" required value="${esc(r.name)}">`)+field("分類",`<select name="category">${allCategories().filter(x=>x!=="全部").map(x=>`<option ${x===(r.category||cat)?"selected":""}>${x}</option>`).join("")}</select>`)+attachmentField()+end;
+  if(t==="trip")return field("行程名稱",`<input name="title" value="${esc(r.title||"")}" placeholder="例如：抵達札幌、逛小樽運河（可留白）">`)+field("第幾天",`<input name="day_number" type="number" min="1" step="1" value="${esc(r.day_number??"")}">`)+field("日期",`<input name="trip_date" type="date" value="${esc(r.trip_date||"")}">`)+field("時間",`<input name="event_time" type="time" value="${esc(r.event_time||"")}">`)+field("地點",`<input name="location" value="${esc(r.location||"")}" placeholder="地點或地址">`)+field("網址",`<input name="url" type="url" value="${esc(r.url||"")}" placeholder="可附上地圖、官網或預約網址">`)+field("停留時間",`<input name="duration" value="${esc(r.duration||"")}" placeholder="例如：1 小時 30 分鐘">`)+field("行程重點",`<textarea name="note" placeholder="簡短摘要">${esc(r.note||"")}</textarea>`)+field("詳細內容",`<textarea name="details" placeholder="交通方式、注意事項、備註等">${esc(r.details||"")}</textarea>`)+`<div class="trip-format-tools"><label>文字顏色<input type="color" name="text_color" value="${esc(r.text_color||"#6d6574")}"></label><label>字體大小<select name="font_size">${[12,13,14,15,16,18,20,22].map(n=>`<option value="${n}" ${Number(r.font_size||14)===n?"selected":""}>${n}px</option>`).join("")}</select></label><label class="format-check"><input type="checkbox" name="is_bold" ${r.is_bold?"checked":""}> 粗體</label><label class="format-check"><input type="checkbox" name="is_italic" ${r.is_italic?"checked":""}> 斜體</label></div>`+attachmentField()+`<div class="actions2"><button type="button" class="cancel" id="cancel">取消</button><button class="save">儲存</button></div>`;
+  if(t==="trip")return field("行程名稱",`<input name="title" value="${esc(r.title||"")}" placeholder="例如：抵達札幌、逛小樽運河（可留白）">`)+field("第幾天",`<input name="day_number" type="number" min="1" step="1" value="${esc(r.day_number??"")}">`)+field("日期",`<input name="trip_date" type="date" value="${esc(r.trip_date||"")}">`)+field("時間",`<input name="event_time" type="time" value="${esc(r.event_time||"")}">`)+field("地點",`<input name="location" value="${esc(r.location||"")}" placeholder="地點或地址">`)+field("網址",`<input name="url" type="url" value="${esc(r.url||"")}" placeholder="可附上地圖、官網或預約網址">`)+field("停留時間",`<input name="duration" value="${esc(r.duration||"")}" placeholder="例如：1 小時 30 分鐘">`)+field("行程重點",`<textarea name="note" placeholder="簡短摘要">${esc(r.note||"")}</textarea>`)+field("詳細內容",`<textarea name="details" placeholder="交通方式、注意事項、備註等">${esc(r.details||"")}</textarea>`)+`<div class="trip-format-tools"><label>文字顏色<input type="color" name="text_color" value="${esc(r.text_color||"#6d6574")}"></label><label>字體大小<select name="font_size">${[12,13,14,15,16,18,20,22].map(n=>`<option value="${n}" ${Number(r.font_size||14)===n?"selected":""}>${n}px</option>`).join("")}</select></label><label class="format-check"><input type="checkbox" name="is_bold" ${r.is_bold?"checked":""}> 粗體</label><label class="format-check"><input type="checkbox" name="is_italic" ${r.is_italic?"checked":""}> 斜體</label></div>`+attachmentField()+`<div class="actions2"><button type="button" class="cancel" id="cancel">取消</button><button class="save">儲存</button></div>`;
   if(t==="memo"){
     return shareField(r)+field("標題",`<input name="title" value="${esc(r.title)}">`)
       +field("內容",`<textarea name="content" class="memo-editor" placeholder="想記住什麼，就寫在這裡 ♡">${esc(r.content)}</textarea>`)
@@ -535,9 +574,9 @@ function wireTable(){
   };
   const refresh=()=>{const data=readGrid();draw(data)};
   $("#addCol").onclick=()=>{const d=readGrid();d.forEach(r=>r.push(""));draw(d)};
-  $("#delCol").onclick=async()=>{if(!await askConfirm("確定要刪除這一欄嗎？刪除後這一欄的內容會一起移除。"))return;const d=readGrid();if(d[0].length<=1)return;d.forEach(r=>r.pop());draw(d)};
+  $("#delCol").onclick=async()=>{if(!await askDeleteConfirm("確定要刪除這一欄嗎？刪除後這一欄的內容會一起移除。"))return;const d=readGrid();if(d[0].length<=1)return;d.forEach(r=>r.pop());draw(d)};
   $("#addRow").onclick=()=>{const d=readGrid();d.push(Array(d[0].length).fill(""));draw(d)};
-  $("#delRow").onclick=async()=>{if(!await askConfirm("確定要刪除這一列嗎？刪除後這一列的內容會一起移除。"))return;const d=readGrid();if(d.length<=1)return;d.pop();draw(d)};
+  $("#delRow").onclick=async()=>{if(!await askDeleteConfirm("確定要刪除這一列嗎？刪除後這一列的內容會一起移除。"))return;const d=readGrid();if(d.length<=1)return;d.pop();draw(d)};
   refresh();
 }
 
@@ -570,6 +609,7 @@ function batchFieldsFor(t,i){
   if(t==="wishlist")return batchField("商品名稱＊",p+"name")+batchField("購買地點",p+"purchase_place")+`<label class="batch-label">備註<textarea name="${p}note"></textarea></label>`;
   if(t==="watchlist")return batchField("劇名／電影名＊",p+"name");
   if(t==="todo")return batchField("名稱＊",p+"title")+batchField("開始日期",p+"start_date","","date")+batchField("結束日期",p+"end_date","","date")+batchField("時間",p+"event_time","","time")+batchField("地點",p+"location")+`<label class="batch-label">備註<textarea name="${p}note"></textarea></label>`;
+  if(t==="trip")return batchField("行程名稱（可留白）",p+"title")+batchField("第幾天（可留白）",p+"day_number","","number")+batchField("時間",p+"event_time","","time")+batchField("地點",p+"location")+batchField("網址",p+"url")+batchField("停留時間",p+"duration")+`<label class="batch-label">行程重點<textarea name="${p}note"></textarea></label>`;
   return batchField("標題＊",p+"title")+`<label class="batch-label">內容<textarea name="${p}content"></textarea></label>`+`<label class="batch-label">其他網址<textarea name="${p}urls" placeholder="一行一個網址"></textarea></label>`;
 }
 function clearBatchState(){batchObjectUrls.forEach(URL.revokeObjectURL);batchObjectUrls=[];batchEntries=[]}
@@ -586,9 +626,9 @@ function setBatchStatus(i,status,kind="") {const el=$(`[data-batch-status="${i}"
 async function saveBatch(e){
   e.preventDefault();if(localStorage.getItem("myLittleSpaceImageConsent")!=="yes"){$("#fmsg").textContent="請先同意使用圖片附件。";return}if(saving)return;
   const saveScope=selectedScope,saveGroupId=selectedGroupId,saveFolderId=folderViewId;
-  const form=$("#form"),fd=new FormData(form),btn=form.querySelector(".save"),table=view==="todo"?"todos":view==="memo"?"memos":view,area=view;
+  const form=$("#form"),fd=new FormData(form),btn=form.querySelector(".save"),table=view==="todo"?"todos":view==="memo"?"memos":view==="trip"?"itineraries":view,area=view;
   // Validate every required title before writing anything, avoiding silent skips.
-  const missing=[];batchEntries.forEach((entry,i)=>{const key=view==="todo"||view==="memo"?"title":"name";const value=String(fd.get(`b${i}-${key}`)||"").trim();if(!entry.recordSaved&&!value)missing.push(i+1)});
+  const missing=[];batchEntries.forEach((entry,i)=>{const key=view==="todo"||view==="memo"||view==="trip"?"title":"name";const value=String(fd.get(`b${i}-${key}`)||"").trim();if(view!=="trip"&&!entry.recordSaved&&!value)missing.push(i+1)});
   if(missing.length){missing.forEach(n=>{const card=$(`[data-batch-card="${n-1}"]`);card?.classList.add("batch-invalid")});$("#fmsg").textContent=`請先補上第 ${missing.join("、")} 張照片的名稱（＊）。尚未開始儲存。`;return}
   saving=true;btn.disabled=true;btn.textContent="儲存中…";$("#fmsg").textContent="";const progress=$("#batchProgress");
   try{
@@ -601,6 +641,7 @@ async function saveBatch(e){
       if(view==="wishlist")Object.assign(v,{name:get("name"),country:fd.get("batch_country")||cat,purchase_place:get("purchase_place"),note:get("note")});
       if(view==="watchlist")Object.assign(v,{name:get("name"),category:fd.get("batch_category")||cat});
       if(view==="todo")Object.assign(v,{title:get("title"),event_type:fd.get("batch_event_type")||cat,start_date:get("start_date")||null,end_date:get("end_date")||null,event_time:get("event_time")||null,location:get("location"),note:get("note"),done:false});
+      if(view==="trip")Object.assign(v,{title:get("title")||null,day_number:get("day_number")?Number(get("day_number")):null,event_time:get("event_time")||null,location:get("location"),url:get("url"),duration:get("duration"),note:get("note"),details:"",text_color:"#6d6574",font_size:14,is_bold:false,is_italic:false});
       if(view==="memo")Object.assign(v,{title:get("title"),content:get("content"),urls:get("urls"),category:null,table_data:null});
       if(!entry.recordSaved){const ins=await db.from(table).insert(v).select().single();if(ins.error){setBatchStatus(i,"資料儲存失敗","failed");throw new Error(`第 ${i+1} 張資料儲存失敗：${ins.error.message}`)}entry.recordId=ins.data.id;entry.recordSaved=true;}
       try{await uploadSingleAttachment(area,entry.recordId,u.id,entry.file);entry.uploaded=true;entry.status="完成";setBatchStatus(i,"✓ 完成","done")}catch(err){setBatchStatus(i,"圖片上傳失敗，可重試","failed");throw new Error(`第 ${i+1} 張資料已建立，但圖片上傳失敗：${err.message||err}`)}
@@ -615,15 +656,17 @@ function chooser(){
   $("#fmsg").textContent="";
   $("#modal").classList.remove("hidden");
   $("#mtitle").textContent="想新增什麼？";
-  $("#form").innerHTML=`<div class="tiles"><button type="button" class="tile pink" data-new="food">🍽️ 食物</button><button type="button" class="tile purple" data-new="wishlist">🛍️ 購物</button><button type="button" class="tile blue" data-new="watchlist">🎬 影劇</button><button type="button" class="tile green" data-new="todo">🧩 生活管理</button><button type="button" class="tile memo-tile" data-new="memo">📝 備忘錄</button></div>`;
+  $("#form").innerHTML=`<div class="tiles"><button type="button" class="tile pink" data-new="food">🍽️ 食物</button><button type="button" class="tile purple" data-new="wishlist">🛍️ 購物</button><button type="button" class="tile blue" data-new="watchlist">🎬 影劇</button><button type="button" class="tile green" data-new="todo">🧩 生活管理</button><button type="button" class="tile memo-tile" data-new="memo">📝 備忘錄</button><button type="button" class="tile trip-tile" data-new="trip">🧳 行程</button></div>`;
   $$('[data-new]').forEach(b=>b.onclick=()=>openForm(b.dataset.new))
 }
 function close(){$("#modal").classList.add("hidden");editing=null;pendingSave=null;if(batchEntries.length)clearBatchState()}
 function askConfirm(message,yesText="是",noText="否"){return new Promise(resolve=>{const m=$("#confirmModal");if(!m){resolve(false);return}$("#confirmText").textContent=message;$("#confirmYes").textContent=yesText;$("#confirmNo").textContent=noText;m.classList.remove("hidden");const done=v=>{m.classList.add("hidden");$("#confirmYes").onclick=null;$("#confirmNo").onclick=null;resolve(v)};$("#confirmYes").onclick=()=>done(true);$("#confirmNo").onclick=()=>done(false)})}
+async function askDeleteConfirm(message){if(!await askConfirm(message,"繼續","取消"))return false;return await askConfirm("請再次確認：這項內容確定要刪除嗎？此操作無法復原。","確認刪除","保留內容")}
 
 async function loadGroups(){
   const {data:uData}=await db.auth.getUser(),u=uData.user;if(!u)return;
   currentUserId=u.id;
+  if(Array.isArray(u.user_metadata?.area_order)){areaOrder=u.user_metadata.area_order;try{localStorage.setItem(areaOrderKey(),JSON.stringify(areaOrder))}catch{}}
   await loadStarredGroups();
   const r=await db.from("share_group_members").select("group_id, share_groups(id,name,owner_id)").eq("user_id",u.id);
   // A temporary network/RLS error must not make the active group appear to be Personal.
@@ -635,7 +678,7 @@ function groupOrderKey(){return `my-little-space-group-order-${currentUserId||""
 function loadGroupOrder(){try{groupOrder=JSON.parse(localStorage.getItem(groupOrderKey())||"[]").filter(Boolean)}catch{groupOrder=[]}}
 function saveGroupOrder(){localStorage.setItem(groupOrderKey(),JSON.stringify(groupOrder))}
 function sortedGroupsList(){loadGroupOrder();return [...groups].sort((a,b)=>{const sa=starredGroups.includes(a.id)?0:1,sb=starredGroups.includes(b.id)?0:1;if(sa!==sb)return sa-sb;const ia=groupOrder.indexOf(a.id),ib=groupOrder.indexOf(b.id);if(ia<0&&ib<0)return a.name.localeCompare(b.name,"zh-Hant");if(ia<0)return 1;if(ib<0)return -1;return ia-ib})}
-async function leaveGroup(id){if(!await askConfirm("確定要退出這個群組嗎？退出後你將無法再看到群組內容，之後可以用群組名稱與密碼重新加入。"))return;const r=await db.rpc("leave_share_group",{p_group_id:id});if(r.error){alert(r.error.message);return}groups=groups.filter(g=>g.id!==id);starredGroups=starredGroups.filter(x=>x!==id);groupOrder=groupOrder.filter(x=>x!==id);saveGroupOrder();if(selectedGroupId===id){selectedScope="private";selectedGroupId=null;}renderScopePicker();await shareManager()}
+async function leaveGroup(id){if(!await askDeleteConfirm("確定要退出這個群組嗎？退出後你將無法再看到群組內容，之後可以用群組名稱與密碼重新加入。"))return;const r=await db.rpc("leave_share_group",{p_group_id:id});if(r.error){alert(r.error.message);return}groups=groups.filter(g=>g.id!==id);starredGroups=starredGroups.filter(x=>x!==id);groupOrder=groupOrder.filter(x=>x!==id);saveGroupOrder();if(selectedGroupId===id){selectedScope="private";selectedGroupId=null;}renderScopePicker();await shareManager()}
 async function shareManager(){
   await loadGroups();
   loadGroupOrder();
@@ -710,7 +753,8 @@ async function save(e,t){
       if(v.start_date&&v.end_date&&v.end_date<v.start_date)throw new Error("結束日期不能早於開始日期。");v.done=editing?.done??false;
     }
     if(t==="memo"){v.category=null;v.table_data=JSON.stringify(readTable());if(v.table_data==="null")v.table_data=null;}
-    const table=t==="todo"?"todos":t==="memo"?"memos":t;
+    if(t==="trip"){v.title=String(v.title||"").trim()||null;v.day_number=v.day_number?Number(v.day_number):null;v.trip_date=v.trip_date||null;v.event_time=v.event_time||null;v.is_bold=form.querySelector(`[name="is_bold"]`).checked;v.is_italic=form.querySelector(`[name="is_italic"]`).checked;v.font_size=Number(v.font_size||14);v.text_color=v.text_color||"#6d6574";}
+    const table=t==="todo"?"todos":t==="memo"?"memos":t==="trip"?"itineraries":t;
     let itemId=editing?.id||pendingSave?.itemId;
     if(editing||pendingSave){let q=db.from(table).update(v).eq("id",itemId);if(saveScope==="private")q=q.eq("user_id",u.id).is("share_group_id",null);else q=q.eq("share_group_id",saveGroupId);const r=await q;if(r.error)throw r.error;if(!pendingSave)pendingSave={itemId,table,uploadedKeys:[]};}
     else{const r=await db.from(table).insert({...v,user_id:u.id}).select().single();if(r.error)throw r.error;itemId=r.data.id;pendingSave={itemId,table,uploadedKeys:[]};}

@@ -508,3 +508,58 @@ create index if not exists area_folders_group_idx on public.wishlist_folders(sha
 -- v34: folder notes for all areas.
 alter table public.wishlist_folders add column if not exists note text;
 notify pgrst, 'reload schema';
+
+
+-- v43: Nested folders and itinerary planner. Safe to run after the previous SQL.
+alter table public.wishlist_folders add column if not exists parent_folder_id uuid references public.wishlist_folders(id) on delete cascade;
+alter table public.wishlist_folders add column if not exists color text not null default 'lilac';
+create index if not exists area_folders_parent_order_idx on public.wishlist_folders(area,parent_folder_id,sort_order);
+
+create table if not exists public.itineraries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  share_group_id uuid references public.share_groups(id) on delete cascade,
+  folder_id uuid references public.wishlist_folders(id) on delete set null,
+  title text not null,
+  day_number integer not null default 1,
+  trip_date date,
+  event_time time,
+  location text,
+  url text,
+  duration text,
+  note text,
+  details text,
+  text_color text default '#6d6574',
+  font_size integer default 14,
+  is_bold boolean default false,
+  is_italic boolean default false,
+  sort_order bigint not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.itineraries enable row level security;
+drop policy if exists itineraries_own on public.itineraries;
+create policy itineraries_own on public.itineraries for all to authenticated
+using (auth.uid()=user_id or public.is_share_group_member(share_group_id))
+with check ((share_group_id is null and user_id=auth.uid()) or (share_group_id is not null and public.is_share_group_member(share_group_id)));
+create index if not exists itineraries_scope_day_order_idx on public.itineraries(user_id,share_group_id,day_number,sort_order);
+create index if not exists itineraries_folder_order_idx on public.itineraries(folder_id,sort_order);
+
+-- Extend shared attachment access to itinerary records.
+drop policy if exists attachments_own on public.attachments;
+create policy attachments_own on public.attachments for all to authenticated
+using (auth.uid()=user_id
+  or exists (select 1 from public.food f where f.id::text=attachments.item_id and attachments.item_type='food' and public.is_share_group_member(f.share_group_id))
+  or exists (select 1 from public.wishlist w where w.id::text=attachments.item_id and attachments.item_type='wishlist' and public.is_share_group_member(w.share_group_id))
+  or exists (select 1 from public.watchlist w where w.id::text=attachments.item_id and attachments.item_type='watchlist' and public.is_share_group_member(w.share_group_id))
+  or exists (select 1 from public.todos t where t.id::text=attachments.item_id and attachments.item_type='todo' and public.is_share_group_member(t.share_group_id))
+  or exists (select 1 from public.memos m where m.id::text=attachments.item_id and attachments.item_type='memo' and public.is_share_group_member(m.share_group_id))
+  or exists (select 1 from public.itineraries i where i.id::text=attachments.item_id and attachments.item_type='trip' and public.is_share_group_member(i.share_group_id)))
+with check (auth.uid()=user_id);
+notify pgrst, 'reload schema';
+
+
+-- v44: Allow every itinerary field to be left blank. Existing records remain unchanged.
+alter table public.itineraries alter column title drop not null;
+alter table public.itineraries alter column day_number drop not null;
+alter table public.itineraries alter column day_number drop default;
+notify pgrst, 'reload schema';
