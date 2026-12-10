@@ -150,3 +150,9 @@ body.photo-open{overflow:hidden}
 .trip-time-range input,.trip-project-dates input{width:100%;min-width:0}
 .trip-project-dates{grid-template-columns:1fr 1fr}
 @media(max-width:560px){.trip-project-dates{grid-template-columns:1fr}.trip-time-range{gap:6px}}
+
+/* v48: itinerary uses the same neutral tile, text and card styling as shared UI. */
+.tile.trip-tile{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;color:var(--ink)!important;border:1px solid var(--line)!important}
+.tile.trip-tile strong,.tile.trip-tile small{color:inherit!important}
+.trip-project-card{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;border-color:var(--line)!important;color:var(--ink)!important}
+.trip-project-card .folder-name,.trip-project-card .folder-icon{color:var(--ink)!important}
