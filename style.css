@@ -118,3 +118,21 @@ body.photo-open{overflow:hidden}
 .trip-editor-field small{display:block;margin-top:7px;color:#9a8e87;font-size:11px;line-height:1.6}
 .trip-url{margin:10px 0 0;overflow-wrap:anywhere}
 @media(max-width:700px){#cards.trip-project-board{grid-template-columns:repeat(3,minmax(260px,1fr));min-width:840px;max-height:calc(100vh - 230px);padding-bottom:22px}.trip-rich-editor{min-height:160px}}
+
+/* v46: consistent itinerary styling and day-based itinerary sections */
+.trip-tile{background:linear-gradient(135deg,#fffdf9,#f8eee5)!important;color:var(--ink)!important;border:0!important}
+.trip-project-card{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;border-color:var(--line)!important}
+#cards.trip-project-board{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));min-width:0;max-height:calc(100vh - 245px);overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;align-content:start}
+.trip-day-section{grid-column:1/-1;min-width:0;margin:2px 0 18px}
+.trip-day-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 12px;padding:12px 2px;border-radius:0;background:transparent;border-bottom:1px solid var(--line);color:var(--ink)}
+.trip-day-heading>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.trip-day-heading strong{font-size:22px;font-weight:750;letter-spacing:.02em;color:var(--ink)}
+.trip-day-heading span{font-size:16px;font-weight:700;color:#777078}
+.trip-day-heading small{font-size:12px;color:var(--muted)}
+.trip-day-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:13px}
+.trip-content-block .name{font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.trip-content-block .trip-summary{display:flex;flex-wrap:wrap;gap:12px;margin-top:7px;color:#777078;font-size:13px}
+.trip-content-block .trip-summary b{font-weight:700;color:#5d5660}
+.trip-note{margin-top:10px;padding:0;background:transparent;color:#777078;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.trip-plain-details{margin-top:9px;padding:0;background:transparent;color:#777078;line-height:1.75;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:700px){#cards.trip-project-board{grid-template-columns:1fr;min-width:0;max-height:calc(100vh - 230px)}.trip-day-list{grid-template-columns:1fr}.trip-day-heading strong{font-size:20px}}

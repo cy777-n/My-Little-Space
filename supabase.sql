@@ -563,3 +563,8 @@ alter table public.itineraries alter column title drop not null;
 alter table public.itineraries alter column day_number drop not null;
 alter table public.itineraries alter column day_number drop default;
 notify pgrst, 'reload schema';
+
+
+-- v46: Add optional end time for itinerary items.
+alter table public.itineraries add column if not exists end_time time;
+notify pgrst, 'reload schema';
