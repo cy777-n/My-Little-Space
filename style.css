@@ -157,3 +157,18 @@ body.photo-open{overflow:hidden}
 .tile.trip-tile strong,.tile.trip-tile small{color:inherit!important}
 .trip-project-card{background:linear-gradient(145deg,#fffefc,#fff9f5)!important;border-color:var(--line)!important;color:var(--ink)!important}
 .trip-project-card .folder-name,.trip-project-card .folder-icon{color:var(--ink)!important}
+
+/* v52: enforce the requested soft-orange itinerary surfaces and stabilize time controls. */
+.tile.trip-tile,
+.tile.trip-tile:hover{background:linear-gradient(135deg,#fff2e3 0%,#f6d8bd 100%) !important;color:var(--ink) !important;border:0 !important;}
+.tile.trip-tile strong,.tile.trip-tile small{color:var(--ink)!important;}
+#cards .trip-project-card{background:linear-gradient(145deg,#fff7ed 0%,#fbe7d5 100%)!important;border:1px solid #efd8c2!important;color:var(--ink)!important;}
+#cards .trip-project-card .folder-name,#cards .trip-project-card .folder-icon,#cards .trip-project-card .folder-note,#cards .trip-project-card .folder-subhint{color:var(--ink)!important;}
+.trip-day-heading{background:linear-gradient(100deg,#fff4e8,#fbe7d5)!important;border:1px solid #f0ddca!important;border-radius:14px!important;padding:12px 14px!important;}
+.trip-time-field{width:100%;min-width:0;margin:8px 0 16px;}
+.trip-time-range{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);align-items:end;gap:8px;width:100%;min-width:0;}
+.trip-time-range label{display:flex;flex-direction:column;gap:5px;min-width:0;margin:0;color:#81777a;font-size:12px;}
+.trip-time-range input,.box .trip-time-range input{width:100%!important;min-width:0!important;max-width:100%!important;height:44px;margin:0!important;padding:8px 7px!important;box-sizing:border-box!important;border:1px solid var(--line);border-radius:12px;background:#fffefc;font-size:14px;font-variant-numeric:tabular-nums;}
+.trip-time-separator{align-self:center;text-align:center;color:var(--muted);padding-top:19px;white-space:nowrap;}
+.trip-batch-row{min-width:0;padding:14px;margin:0 0 12px;border:1px solid var(--line);border-radius:15px;background:#fffaf5;}
+@media(max-width:560px){.trip-time-range{grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);gap:5px}.trip-time-range input,.box .trip-time-range input{font-size:13px!important;padding:7px 4px!important}.trip-time-separator{font-size:12px}}
