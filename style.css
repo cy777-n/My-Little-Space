@@ -136,3 +136,17 @@ body.photo-open{overflow:hidden}
 .trip-note{margin-top:10px;padding:0;background:transparent;color:#777078;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .trip-plain-details{margin-top:9px;padding:0;background:transparent;color:#777078;line-height:1.75;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:700px){#cards.trip-project-board{grid-template-columns:1fr;min-width:0;max-height:calc(100vh - 230px)}.trip-day-list{grid-template-columns:1fr}.trip-day-heading strong{font-size:20px}}
+
+/* v47: itinerary shares the site's card system, with a slightly deeper muted tint. */
+.trip-tile{background:#e7efed!important;color:#536e68!important;border:0!important}
+.trip-project-card{background:#f1f5f2!important;border-color:var(--line)!important}
+.trip-day-heading{background:transparent!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;color:var(--ink)!important}
+.trip-day-heading strong{font-size:22px;color:var(--ink)}
+.trip-day-heading span{font-size:16px;color:#6f7774}
+.trip-day-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:13px}
+.trip-day-empty{padding:14px 16px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:13px}
+.trip-time-range,.trip-project-dates{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:10px;margin:8px 0 14px}
+.trip-time-range label,.trip-project-dates label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.trip-time-range input,.trip-project-dates input{width:100%;min-width:0}
+.trip-project-dates{grid-template-columns:1fr 1fr}
+@media(max-width:560px){.trip-project-dates{grid-template-columns:1fr}.trip-time-range{gap:6px}}

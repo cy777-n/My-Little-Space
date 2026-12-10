@@ -568,3 +568,10 @@ notify pgrst, 'reload schema';
 -- v46: Add optional end time for itinerary items.
 alter table public.itineraries add column if not exists end_time time;
 notify pgrst, 'reload schema';
+
+
+-- v47: Trip project date range and itinerary time intervals.
+alter table public.wishlist_folders add column if not exists start_date date;
+alter table public.wishlist_folders add column if not exists end_date date;
+alter table public.itineraries add column if not exists end_time time;
+notify pgrst, 'reload schema';
